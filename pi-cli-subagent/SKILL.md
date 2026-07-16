@@ -1,6 +1,6 @@
 ---
 name: pi-cli-subagent
-description: Drive the pi CLI (pi.dev coding agent) as a subagent from scripts or an orchestrator agent. Use whenever the user asks to delegate a task to pi, invoke pi as a subprocess, run pi -p, shell out to pi, dispatch work to DeepSeek (deepseek-v4-flash, deepseek-v4-pro) via pi, or build a pipeline that calls pi non-interactively. Covers installation, -p/--print mode, --mode json event stream, JSON output validation with jq, model/thinking selection, tool allow/deny lists, session resume, parallel dispatch, and error recovery. All commands verified against pi CLI 0.80.x with the deepseek provider.
+description: Drive the pi CLI (pi.dev coding agent) as a subagent from scripts or an orchestrator agent. Use whenever the user asks to delegate a task to pi, invoke pi as a subprocess, run pi -p, shell out to pi, or build a pipeline that calls pi non-interactively. Covers installation, -p/--print mode, --mode json event stream, JSON output validation with jq, model/thinking selection, tool allow/deny lists, session resume, parallel dispatch, and error recovery. Works with any provider configured in pi (Anthropic, OpenAI, DeepSeek, OpenRouter, ...). All commands verified against pi CLI 0.80.x.
 ---
 
 # pi CLI as a Subagent
@@ -17,24 +17,31 @@ All paths below are relative to this skill's directory.
 ## Step 0: Preflight (run once per session)
 
 ```bash
-which pi && [ -n "$DEEPSEEK_API_KEY" ] && echo AUTH_OK
+which pi && pi --list-models >/dev/null && echo PI_OK
 ```
 
-Expected output: a path, then `AUTH_OK`. Anything else → read `references/setup.md` and fix it before proceeding.
+Expected output: a path, then `PI_OK`. Anything else → read `references/setup.md` and fix it before proceeding. If the first real call fails with a `401`, the provider's API key is missing or invalid — also `references/setup.md`.
 
 ## Step 1: Run the task
+
+Every call requires `--model` in `provider/id` form — the wrapper refuses to run on implicit defaults. Pick one and reuse it:
+
+```bash
+pi --list-models                          # see what is configured and authenticated
+PI_MODEL="deepseek/deepseek-v4-flash"     # example — use a cheap, fast model for routine tasks
+```
 
 Text answer (most common):
 
 ```bash
-scripts/pi-task.sh --read-only \
+scripts/pi-task.sh --model "$PI_MODEL" --read-only \
   --prompt "Review src/parser.go for nil-pointer dereferences. Do NOT edit files."
 ```
 
 Parsed fields (when your script needs data, not prose):
 
 ```bash
-scripts/pi-task.sh --read-only --json --require-keys files \
+scripts/pi-task.sh --model "$PI_MODEL" --read-only --json --require-keys files \
   --prompt 'List Go files in src/ that lack doc comments. Return {"files": ["path", ...]}.'
 # stdout is validated JSON — pipe into jq, e.g. | jq -r '.files[]'
 ```
@@ -42,20 +49,20 @@ scripts/pi-task.sh --read-only --json --require-keys files \
 Pure reasoning, zero risk (no tool execution at all):
 
 ```bash
-scripts/pi-task.sh --no-tools \
+scripts/pi-task.sh --model "$PI_MODEL" --no-tools \
   --prompt "Explain the difference between these two locking strategies: <paste code>"
 ```
 
 Editing task (only when you intend file changes):
 
 ```bash
-scripts/pi-task.sh --tools read,edit,write \
+scripts/pi-task.sh --model "$PI_MODEL" --tools read,edit,write \
   --prompt "Add doc comments to every exported function in src/util/strings.go. Do not change logic."
 ```
 
 Bare pi has no compiler feedback — an editing subagent can produce code that doesn't compile and still report success. Before editing tasks, check once: `pi list | grep -qE 'pi-lsp|pi-lens' || pi install npm:pi-lsp`, then add `--with-extensions` (and `lsp_diagnostics` to `--tools`) so edits are checked. Details in `references/setup.md` and `references/tools.md`.
 
-Piped context: `git diff | scripts/pi-task.sh --read-only --prompt "Review this diff"` — stdin is appended to the message. Attach whole files with `--file <path>` (repeatable). Pipe only the relevant content, never the whole repo.
+Piped context: `git diff | scripts/pi-task.sh --model "$PI_MODEL" --read-only --prompt "Review this diff"` — stdin is appended to the message. Attach whole files with `--file <path>` (repeatable). Pipe only the relevant content, never the whole repo.
 
 Run `head -45 scripts/pi-task.sh` to see all options.
 
@@ -73,16 +80,16 @@ Retry ceiling: 2 retries per task, then report failure with the stderr contents.
 
 ## Model and thinking level
 
-Provider is `deepseek` (configured in `~/.pi/agent/models.json`, key from `$DEEPSEEK_API_KEY`). Two models:
+`--model provider/id` is mandatory on every wrapper call (e.g. `deepseek/deepseek-v4-flash`, `anthropic/claude-haiku-4-5`) — never rely on pi's local default, which varies per machine. See what is available with `pi --list-models`. Pick by task profile:
 
-| Task profile | `--model` | Cost (in/out per 1M) |
-|-------------|-----------|----------------------|
-| Most tasks: transforms, code review, doc gen, single-file fixes | `deepseek-v4-flash` (wrapper default) | $0.14 / $0.28 |
-| Hard debugging, multi-file refactors, architecture analysis | `deepseek-v4-pro` | $1.74 / $3.48 |
+| Task profile | Model choice |
+|-------------|--------------|
+| Most tasks: transforms, code review, doc gen, single-file fixes | A cheap, fast model |
+| Hard debugging, multi-file refactors, architecture analysis | Your provider's strongest model |
 
-Thinking: for deepseek, levels `minimal` through `high` all map to the same API effort (`high`); only `--thinking xhigh` changes anything (maps to `max`). So the real choice is: default (leave it), or `--thinking xhigh` for the hardest reasoning. Other providers use the full `off|minimal|low|medium|high|xhigh` scale.
+Any authenticated provider works, including nested routing IDs (e.g. `--model openrouter/deepseek/deepseek-r1`). Provider and model configuration: `references/setup.md`.
 
-Cross-provider dispatch works with `--model provider/id` (e.g. `--model openrouter/deepseek/deepseek-r1`) if that provider is authenticated.
+Thinking: `--thinking off|minimal|low|medium|high|xhigh`. Leave it at the default for most tasks; reserve `xhigh` for the hardest reasoning. Some providers collapse adjacent levels to the same API effort, so don't be surprised if mid-scale changes have no visible effect.
 
 ## Writing the prompt
 

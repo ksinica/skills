@@ -14,14 +14,14 @@ pi has no server-side schema enforcement (no `--json-schema` equivalent). The wr
 Because enforcement is by prompt, help the model succeed:
 
 - **Show the exact shape in the prompt**, with an example: `Return {"files": ["src/a.go"]}`.
-- **Keep the shape flat and small.** Deeply nested schemas fail more often, especially on `deepseek-v4-flash`.
+- **Keep the shape flat and small.** Deeply nested schemas fail more often, especially on small/cheap models.
 - **Define the failure shape too**: "If nothing found, return {\"files\": []}."
 
 ## Exit 5 recovery
 
 1. Read the raw output on stderr — usually the model added prose around valid JSON or renamed a key.
 2. Tighten the prompt: restate the exact shape, add "no explanation before or after".
-3. If it still fails after 2 retries, escalate the model: `--model deepseek-v4-pro`.
+3. If it still fails after 2 retries, escalate to a stronger model via `--model`.
 
 ## The raw event stream: --mode json
 
@@ -30,14 +30,14 @@ Bypass the wrapper when you need per-event data (tool calls, token usage, cost).
 Final answer text:
 
 ```bash
-pi -p --mode json --no-session --model deepseek-v4-flash "..." \
+pi -p --mode json --no-session "..." \
   | jq -r 'select(.type=="agent_end") | .messages[-1].content[] | select(.type=="text") | .text'
 ```
 
 Token usage and cost for the last turn (numbers in USD):
 
 ```bash
-pi -p --mode json --no-session --model deepseek-v4-flash "..." \
+pi -p --mode json --no-session "..." \
   | jq 'select(.type=="turn_end") | .message.usage | {input, output, cacheRead, reasoning, cost: .cost.total}'
 ```
 
@@ -51,5 +51,5 @@ Tool calls made during the run:
 Notes:
 
 - `message_update` events stream token-by-token deltas — huge output. Filter by `.type` immediately; never buffer the whole stream into a variable for large tasks.
-- Assistant messages include a `thinking` content block (deepseek reasoning). The final answer is the `text` block.
+- With reasoning models, assistant messages include a `thinking` content block. The final answer is the `text` block.
 - `--mode rpc` exists for bidirectional programmatic control; out of scope here.

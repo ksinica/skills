@@ -40,7 +40,7 @@ pi extensions (installed via `pi install`, listed in `~/.pi/agent/settings.json`
 Bare pi gives an editing subagent no compile/type feedback. Install `pi-lsp` (`pi install npm:pi-lsp`, https://pi.dev/packages/pi-lsp — see references/setup.md) and run editing tasks with:
 
 ```bash
-scripts/pi-task.sh --with-extensions --tools read,edit,write,lsp_diagnostics \
+scripts/pi-task.sh --model "$PI_MODEL" --with-extensions --tools read,edit,write,lsp_diagnostics \
   --prompt "Fix the nil-pointer bug in src/parser.go. Run lsp_diagnostics on every file you edit and fix all errors before finishing."
 ```
 

@@ -11,10 +11,9 @@
 #
 # Options:
 #   --prompt <text>          The task (required). Piped stdin is appended as context.
-#   --model <name>           deepseek-v4-flash|deepseek-v4-pro|provider/id
-#                            (default: deepseek-v4-flash)
+#   --model <provider/id>    Model to use (required), in provider/id form,
+#                            e.g. anthropic/claude-haiku-4-5, deepseek/deepseek-v4-flash
 #   --thinking <level>       off|minimal|low|medium|high|xhigh (default: pi's default)
-#                            For deepseek only high vs xhigh differ — see SKILL.md
 #   --tools <list>           Tool allowlist, e.g. "read,bash" (built-ins: read,bash,edit,write)
 #   --exclude-tools <list>   Tool denylist, e.g. "edit,write"
 #   --no-tools               Disable all tools (pure reasoning)
@@ -49,7 +48,7 @@ command -v pi >/dev/null 2>&1 || die_usage "pi not found on PATH — see referen
 command -v jq >/dev/null 2>&1 || die_usage "jq not found on PATH — install jq first"
 
 prompt=""
-model="deepseek-v4-flash"
+model=""
 thinking=""
 tools=""
 exclude_tools=""
@@ -84,6 +83,11 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$prompt" ] || die_usage "--prompt is required"
+[ -n "$model" ] || die_usage "--model is required (provider/id, e.g. deepseek/deepseek-v4-flash)"
+case "$model" in
+  */*) ;;
+  *) die_usage "--model must be provider/id (got \"$model\") — run 'pi --list-models' to see providers" ;;
+esac
 [ "$no_tools" -eq 1 ] && [ -n "$tools" ] && die_usage "--no-tools conflicts with --tools"
 [ "$read_only" -eq 1 ] && [ -n "$tools" ] && die_usage "--read-only conflicts with --tools"
 [ -n "$require_keys" ] && [ "$json_mode" -eq 0 ] && die_usage "--require-keys needs --json"

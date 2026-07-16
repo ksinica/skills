@@ -34,19 +34,19 @@ Expected: a path and a version like `0.80.3`. This skill was verified against 0.
 
 The wrapper script needs it: `brew install jq` (macOS) or `apt-get install -y jq` (Debian/Ubuntu).
 
-## 3. Authenticate the deepseek provider
+## 3. Authenticate a provider
 
-pi reads the API key from the environment variable named in `~/.pi/agent/models.json`. For deepseek that is `$DEEPSEEK_API_KEY`:
+pi ships with built-in providers (Anthropic, OpenAI, Google, ...) and supports custom ones. Interactive setup: `pi config` (TUI — not for scripts). For API-key providers, pi reads the key from an environment variable — the standard one for built-ins (e.g. `$ANTHROPIC_API_KEY`, `$OPENAI_API_KEY`), or whatever variable `~/.pi/agent/models.json` names for a custom provider:
 
 ```bash
-[ -n "$DEEPSEEK_API_KEY" ] && echo AUTH_OK || echo "MISSING — export DEEPSEEK_API_KEY or add it to your shell profile"
+[ -n "$YOUR_PROVIDER_API_KEY" ] && echo AUTH_OK || echo "MISSING — export it or add it to your shell profile"
 ```
 
-The key comes from https://platform.deepseek.com. Never echo the key itself; only test that it is set.
+Never echo the key itself; only test that it is set. Keys for OAuth-style or stored-key providers live in `~/.pi/agent/auth.json` (mode 600 — never print its contents).
 
-## 4. Provider configuration
+## 4. Provider and model configuration
 
-Custom providers/models live in `~/.pi/agent/models.json`. The deepseek block used by this skill:
+Custom providers/models live in `~/.pi/agent/models.json`. Example — an OpenAI-compatible provider (here DeepSeek, models `deepseek-v4-flash` and `deepseek-v4-pro`):
 
 ```json
 {
@@ -61,9 +61,7 @@ Custom providers/models live in `~/.pi/agent/models.json`. The deepseek block us
 }
 ```
 
-Defaults (default provider/model/thinking) live in `~/.pi/agent/settings.json`. The wrapper always passes `--model` explicitly, so those defaults do not affect wrapper calls.
-
-Keys for OAuth-style or stored-key providers live in `~/.pi/agent/auth.json` (mode 600 — never print its contents).
+Defaults (default provider/model/thinking) live in `~/.pi/agent/settings.json`, but they only affect interactive pi — the wrapper requires an explicit `--model provider/id` on every call, so wrapper behavior never depends on local defaults.
 
 ## 5. Recommended: LSP diagnostics for editing tasks
 
@@ -80,8 +78,8 @@ Note: the wrapper disables extensions by default. For editing tasks where diagno
 ## 6. End-to-end verification
 
 ```bash
-pi --list-models deepseek          # must list deepseek-v4-flash and deepseek-v4-pro
-scripts/pi-task.sh --no-tools --prompt "Reply with exactly: OK"
+pi --list-models                   # must list the model(s) you intend to use
+scripts/pi-task.sh --model "$PI_MODEL" --no-tools --prompt "Reply with exactly: OK"
 ```
 
 Expected: model table, then `OK` with exit 0. A `401` on the second command means the API key is set but invalid — get a new key; do not retry.

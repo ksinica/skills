@@ -3,7 +3,7 @@
 Read this only when the wrapper's options are not enough. Pass raw flags through the wrapper after `--`:
 
 ```bash
-scripts/pi-task.sh --read-only --prompt "..." -- --no-context-files --verbose
+scripts/pi-task.sh --model "$PI_MODEL" --read-only --prompt "..." -- --no-context-files --verbose
 ```
 
 ## Core (relevant to subagent use)
@@ -13,8 +13,8 @@ scripts/pi-task.sh --read-only --prompt "..." -- --no-context-files --verbose
 | `-p`, `--print` | Non-interactive: process the prompt and exit. The wrapper always sets this |
 | `--mode text\|json\|rpc` | Output mode. `json` = JSONL event stream (references/structured-output.md); `rpc` = bidirectional protocol |
 | `--provider <name>` / `--api-key <key>` | Override provider / key for one call |
-| `--model <pattern>` | Model pattern or ID; supports `provider/id` and `:<thinking>` suffix (`deepseek-v4-pro:xhigh`) |
-| `--thinking off\|minimal\|low\|medium\|high\|xhigh` | Reasoning effort (deepseek: only `xhigh` differs — SKILL.md) |
+| `--model <pattern>` | Model pattern or ID; supports `provider/id` and `:<thinking>` suffix (`provider/model:xhigh`) |
+| `--thinking off\|minimal\|low\|medium\|high\|xhigh` | Reasoning effort (some providers collapse adjacent levels — SKILL.md) |
 | `--system-prompt <text>` | REPLACE the default coding-agent system prompt (rarely what you want) |
 | `--append-system-prompt <text\|file>` | Append to the system prompt — the right way to add standing rules; repeatable |
 | `@<file>` (positional) | Attach file contents to the message (wrapper: `--file`) |
