@@ -1,6 +1,6 @@
 ---
 name: golang-deslop
-description: Remove non-idiomatic AI-generated patterns ("slop") from Go code. Use whenever writing, reviewing, or refactoring Go code - especially code produced by an AI agent. Trigger on "deslop", "make this idiomatic", "clean up this Go code", "Go code review", or before committing generated Go code. Covers nil slices, interface{} vs any, context misuse, Get-prefixed getters, giant functions, fire-and-forget goroutines, error wrapping and cardinality, panic vs error, cramped code lacking vertical whitespace, and modern Go 1.22-1.26 idioms.
+description: Remove non-idiomatic AI-generated patterns ("slop") from Go code. Use whenever writing, reviewing, or refactoring Go code - especially code produced by an AI agent. Trigger on "deslop", "make this idiomatic", "clean up this Go code", "Go code review", or before committing generated Go code. Covers nil slices, interface{} vs any, context misuse, Get-prefixed getters, giant functions, fire-and-forget goroutines, error wrapping and cardinality, panic vs error, bare type assertions, no-timeout HTTP clients, integer narrowing, cramped code lacking vertical whitespace, and modern Go 1.22-1.26 idioms.
 ---
 
 # golang-deslop
@@ -46,6 +46,12 @@ out := make([]*T, 0, len(rows))  // RIGHT
 | `e, ok := err.(*MyErr)` | `var e *MyErr; errors.As(err, &e)` |
 | collect loop errors by hand | `errors.Join(errs...)` |
 | `cancel()` called later in function | `defer cancel()` on the next line |
+| `v := x.(T)` bare assertion | `v, ok := x.(T)` + handle `!ok` (also in tests) |
+| `http.DefaultClient` / `http.Get(url)` | `&http.Client{Timeout: 10 * time.Second}` |
+| `int32(n)` from int/int64 | bounds-check first, return error on overflow |
+| `json.NewDecoder(r.Body)` in handler | wrap first: `http.MaxBytesReader(w, r.Body, 1<<20)` |
+| `v, _ := strconv.Atoi(s)` (any parse func) | handle the error — zero value corrupts silently |
+| `math.Pow(2, float64(n))` backoff | `min(base<<n, maxBackoff)` |
 
 ## 3. Naming table
 
@@ -170,22 +176,25 @@ grep -rn '^const [a-zA-Z]' --include='*.go' .   # scattered consts
 grep -rn 'fmt\.Errorf("[^%"]*")' --include='*.go' .   # no format args → errors.New
 grep -rn 'Errorf(".*%[sdqv].*%w' --include='*.go' .   # variable data wrapped into error string
 grep -rn 'panic(' --include='*.go' .                  # only init-time programmer errors
+grep -rn 'http\.DefaultClient\|http\.Get(' --include='*.go' .   # no-timeout client
+grep -rnE '^\s*\w+ :?= \w+\.\([*A-Za-z]' --include='*.go' .     # bare type assertion, no comma-ok
+grep -rnE ', _ :?= ' --include='*.go' .               # discarded return — needs comment
 ```
 
 Vertical space — review each hit; fix where the next line is a distinct logical step:
 
 ```bash
-# blank line missing after if err != nil { return } block
-awk '
-  /^[[:space:]]*if err != nil \{/ { in_err = 1; next }
-  in_err && /\}$/ {
-    in_err = 0
-    getline next_line
-    if (next_line != "" && next_line !~ /^[[:space:]]*$/ && next_line !~ /^\}$/) {
+# blank line missing after if err != nil { ... } block
+find . -name '*.go' ! -name '*_test.go' -exec awk '
+  FNR == 1 { in_err = 0; closed = 0 }
+  closed && FNR == closed + 1 {
+    if ($0 !~ /^[[:space:]]*$/ && $0 !~ /^[[:space:]]*\}/)
       printf "%s:%d: no blank line after if err != nil block\n", FILENAME, FNR
-    }
+    closed = 0
   }
-' "$(find . -name '*.go' -not -path '*_test.go')" | head -20
+  /^[[:space:]]*if err != nil \{$/ { in_err = 1; next }
+  in_err && /^[[:space:]]*\}$/ { in_err = 0; closed = FNR }
+' {} + | head -20
 ```
 
 Ignored (don't flag): end-of-function returns, happy-path inside the same `if {}` block, closures where the return is the closure's last line.
