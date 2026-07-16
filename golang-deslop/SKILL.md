@@ -1,6 +1,6 @@
 ---
 name: golang-deslop
-description: Remove non-idiomatic AI-generated patterns ("slop") from Go code. Use whenever writing, reviewing, or refactoring Go code - especially code produced by an AI agent. Trigger on "deslop", "make this idiomatic", "clean up this Go code", "Go code review", or before committing generated Go code. Covers nil slices, interface{} vs any, context misuse, Get-prefixed getters, giant functions, fire-and-forget goroutines, cramped code lacking vertical whitespace, and modern Go 1.22-1.26 idioms.
+description: Remove non-idiomatic AI-generated patterns ("slop") from Go code. Use whenever writing, reviewing, or refactoring Go code - especially code produced by an AI agent. Trigger on "deslop", "make this idiomatic", "clean up this Go code", "Go code review", or before committing generated Go code. Covers nil slices, interface{} vs any, context misuse, Get-prefixed getters, giant functions, fire-and-forget goroutines, error wrapping and cardinality, panic vs error, cramped code lacking vertical whitespace, and modern Go 1.22-1.26 idioms.
 ---
 
 # golang-deslop
@@ -41,24 +41,29 @@ out := make([]*T, 0, len(rows))  // RIGHT
 | `wg.Add(1); go func(){ defer wg.Done(); f() }()` | `wg.Go(f)` (Go 1.25+) |
 | `for i := 0; i < b.N; i++` in benchmark | `for b.Loop()` (Go 1.24+) |
 | `defer srv.Close()` in test | `t.Cleanup(srv.Close)` |
+| `fmt.Errorf("msg")` no format args | `errors.New("msg")` |
+| `err == pgx.ErrNoRows` | `errors.Is(err, pgx.ErrNoRows)` |
+| `e, ok := err.(*MyErr)` | `var e *MyErr; errors.As(err, &e)` |
+| collect loop errors by hand | `errors.Join(errs...)` |
+| `cancel()` called later in function | `defer cancel()` on the next line |
 
 ## 3. Naming table
 
 | WRONG | RIGHT |
 |---|---|
-| `GetZone(id)` getter | `Zone(id)` (keep `Get` only to match external API) |
-| single-method interface `eventVars` | method + `-er`: `headerGetter` |
+| `GetUser(id)` getter | `User(id)` (keep `Get` only to match external API) |
+| single-method interface `fetchConfig` | method + `-er`: `configFetcher` |
 | bool field `ready` | `isReady` (`is`/`has`/`can` prefix) |
 | `NotFoundErr` | `ErrNotFound` (sentinel: `Err` prefix) |
-| error string `"Not Ready."` | `"numdb: not ready"` (lowercase, no punctuation, pkg prefix) |
+| error string `"Not Ready."` | `"store: not ready"` (lowercase, no punctuation, pkg prefix) |
 | `Url`, `Id`, `Json` | `URL`, `ID`, `JSON` |
 | receiver `this`/`self`/`manager` | 1-2 letters, same on every method: `m` |
 | `Point{1, 2}` | `Point{X: 1, Y: 2}` |
 
 ## 4. Functions
 
-- Max 4 parameters. 5+ → one config struct: `func New(cfg AgentConfig) *Agent`.
-- N scalar fields of one entity → pass the entity: `Upsert(ctx, *RouteLogic)`.
+- Max 4 parameters. 5+ → one config struct: `func New(cfg ServerConfig) *Server`.
+- N scalar fields of one entity → pass the entity: `Upsert(ctx, *User)`.
 - One function, one job. >50 lines doing decode+validate+upsert+reload = split it.
 - Switch with many cases, each with own logic → one method per case.
 - Same 5-line block in N handlers → one helper, N calls.
@@ -72,13 +77,26 @@ out := make([]*T, 0, len(rows))  // RIGHT
 _, _ = w.Write([]byte("ok")) // best-effort: status already sent
 ```
 
+- No IDs/keys/paths/IPs inside error strings. Static message; variable data goes to `slog` attrs:
+
+```go
+return fmt.Errorf("storage: put %s: %w", key, err)   // WRONG
+return fmt.Errorf("storage: put: %w", err)           // RIGHT
+slog.Error("put failed", slog.String("key", key), slog.Any("error", err))
+```
+
+- `%w` internally; `%v` at boundaries (`status.Errorf`, HTTP body).
+- Failure callers must detect → sentinel + wrap: `var ErrInvalidTable = errors.New("db: invalid table")` then `fmt.Errorf("%w: %s", ErrInvalidTable, table)`.
+- `panic` only for init-time programmer errors. Expected failure (marshal, I/O, bad input) → return error.
+
 ## 6. Goroutines
 
 - Every goroutine needs an exit path. `go SaveThread(store, t)` with no ctx/timeout = leak. Wrap: ctx with timeout, log the error.
 - `go f()` inside a loop needs a bound: `sem := make(chan struct{}, 16)` or worker pool.
 - `go http.ListenAndServe(...)` = leak. Keep the `*http.Server`, call `srv.Shutdown(ctx)` on `<-ctx.Done()`.
 - Never hold a mutex across network I/O: read under lock → unlock → I/O → relock to write.
-- Buffer sizes need a comment: `make(chan T, 128) // one per zone, max 128`.
+- Long-lived server worker goroutine: `defer func() { if r := recover(); r != nil { slog.Error("worker panicked", slog.Any("r", r), slog.String("stack", string(debug.Stack()))) } }()`. Short-lived goroutines: let it crash.
+- Buffer sizes need a comment: `make(chan T, 128) // one per client, max 128`.
 
 ## 7. Declarations: group into blocks
 
@@ -117,7 +135,7 @@ Blank line between logical steps (decode / validate / act / respond). Specifical
 - One blank line max.
 
 ```go
-zone, err := s.db.CreateZone(r.Context(), req.Name)
+user, err := s.db.CreateUser(r.Context(), req.Name)
 if err != nil {
     http.Error(w, "internal error", http.StatusInternalServerError)
     return
@@ -149,4 +167,7 @@ grep -rn 'context.Background()' --include='*.go' .
 grep -rn 'sort\.\(Slice\|Strings\)' --include='*.go' .
 grep -rn 'func Get[A-Z]' --include='*.go' .
 grep -rn '^const [a-zA-Z]' --include='*.go' .   # scattered consts
+grep -rn 'fmt\.Errorf("[^%"]*")' --include='*.go' .   # no format args → errors.New
+grep -rn 'Errorf(".*%[sdqv].*%w' --include='*.go' .   # variable data wrapped into error string
+grep -rn 'panic(' --include='*.go' .                  # only init-time programmer errors
 ```
