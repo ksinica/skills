@@ -171,3 +171,21 @@ grep -rn 'fmt\.Errorf("[^%"]*")' --include='*.go' .   # no format args → error
 grep -rn 'Errorf(".*%[sdqv].*%w' --include='*.go' .   # variable data wrapped into error string
 grep -rn 'panic(' --include='*.go' .                  # only init-time programmer errors
 ```
+
+Vertical space — review each hit; fix where the next line is a distinct logical step:
+
+```bash
+# blank line missing after if err != nil { return } block
+awk '
+  /^[[:space:]]*if err != nil \{/ { in_err = 1; next }
+  in_err && /\}$/ {
+    in_err = 0
+    getline next_line
+    if (next_line != "" && next_line !~ /^[[:space:]]*$/ && next_line !~ /^\}$/) {
+      printf "%s:%d: no blank line after if err != nil block\n", FILENAME, FNR
+    }
+  }
+' "$(find . -name '*.go' -not -path '*_test.go')" | head -20
+```
+
+Ignored (don't flag): end-of-function returns, happy-path inside the same `if {}` block, closures where the return is the closure's last line.
