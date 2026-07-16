@@ -1,10 +1,7 @@
 ---
 name: golang-cli
 description: "Opinionated Golang CLI application development using coder/serpent — thin main.go, one package per subcommand exposing New() *serpent.Command, a build package for ldflags-injected version metadata, Handler closures that wrap errors at every boundary, and samber/do dependency injection. Includes a step-by-step cobra→serpent migration with a full API mapping table. Use when creating, extending, reviewing, or migrating a Go CLI, when wiring up subcommands/flags/version, when code imports github.com/coder/serpent, or when asked to migrate off spf13/cobra."
-user-invocable: true
-license: MIT
 compatibility: Go projects using github.com/coder/serpent.
-allowed-tools: Read Edit Write Glob Grep Bash(go:*) Bash(golangci-lint:*) Bash(git:*) Agent AskUserQuestion
 ---
 
 # golang-cli
